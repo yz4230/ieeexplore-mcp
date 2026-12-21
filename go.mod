@@ -6,7 +6,6 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/yz4230/mcpauth v0.3.0
 )
 
 require (

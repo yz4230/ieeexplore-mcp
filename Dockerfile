@@ -21,17 +21,13 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
     go build -trimpath -ldflags="-s -w" -o /out/ieeexplore-mcp .
 
-RUN mkdir -p /out/data
-
 FROM gcr.io/distroless/static-debian13:nonroot AS runtime
 
 WORKDIR /
 
 COPY --from=build /out/ieeexplore-mcp /ieeexplore-mcp
-COPY --from=build --chown=65532:65532 /out/data /data
 
 ENV PORT=8080
-ENV MCP_STATE_FILE=/data/oauth_state.json
 
 EXPOSE 8080
 
