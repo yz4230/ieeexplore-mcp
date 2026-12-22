@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -185,22 +186,42 @@ func (c *Client) fetchArticleContent(id string) (string, error) {
 		return "", fmt.Errorf("parse article content: %w", err)
 	}
 
-	// unwrap anchor tags with href="javascript:void()"
-	doc.Find("a[href='javascript:void()']").Each(func(i int, s *goquery.Selection) {
-		s.ReplaceWithHtml(s.Text())
+	return articleMarkdown(doc)
+}
+
+// articleMarkdown converts an article body to Markdown, dropping the parts of
+// the page that only make sense in the IEEE Xplore UI.
+func articleMarkdown(doc *goquery.Document) (string, error) {
+	// Figure and table images answer 403 outside the site, so keep only their
+	// captions. The .formula block repeats the LaTeX next to it for the viewer.
+	doc.Find(".figure .img-wrap, .figure .links, .display-formula .formula").Remove()
+
+	// Citations and cross-references have no usable target; keep their text.
+	doc.Find("a[ref-type]").Each(func(_ int, s *goquery.Selection) {
+		s.ReplaceWithSelection(s.Contents())
 	})
 
-	html, err := doc.Html()
+	// "SECTION I." sits in its own element above the heading. Move it into the
+	// heading, because the text refers to sections by number.
+	doc.Find(".article-hdr .kicker").Each(func(_ int, s *goquery.Selection) {
+		number := strings.TrimSpace(s.Text())
+		if heading := s.SiblingsFiltered("h2"); number != "" && heading.Length() > 0 {
+			heading.PrependHtml(html.EscapeString(number) + " ")
+			s.Remove()
+		}
+	})
+
+	body, err := doc.Html()
 	if err != nil {
 		return "", fmt.Errorf("get article content HTML: %w", err)
 	}
 
-	markdown, err := htmltomarkdown.ConvertString(html)
+	markdown, err := htmltomarkdown.ConvertString(body)
 	if err != nil {
 		return "", fmt.Errorf("convert HTML to markdown: %w", err)
 	}
 
-	return string(markdown), nil
+	return markdown, nil
 }
 
 func setSearchHeaders(req *http.Request) {
