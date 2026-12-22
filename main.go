@@ -67,6 +67,12 @@ const (
 )
 
 func main() {
+	// The MCP SDK infers `type: ["null","array"]` for Go slices, a shape that
+	// clients mapping tool schemas onto single-type dialects (e.g. Gemini
+	// function declarations) may reject. Emit plain `type: "array"` instead;
+	// no tool returns a nil slice for these fields.
+	os.Setenv("JSONSCHEMAGODEBUG", "typeschemasnull=1")
+
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "ieeexplore-search",
