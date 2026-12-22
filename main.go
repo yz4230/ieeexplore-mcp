@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yz4230/ieeexplore-mcp/ieeexplore"
@@ -39,17 +41,6 @@ type getArticleInput struct {
 	ID string `json:"id" jsonschema:"IEEE Xplore document number from search results, not a DOI"`
 }
 
-type getArticleResult struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Authors     []string `json:"authors"`
-	Publication string   `json:"publication"`
-	Year        string   `json:"year"`
-	DOI         string   `json:"doi"`
-	Abstract    string   `json:"abstract"`
-	Content     string   `json:"content"`
-}
-
 const (
 	searchToolDescription = "Search IEEE Xplore for papers and return concise metadata. " +
 		"Use this first for discovery, related-work lookups, and title matching. " +
@@ -66,13 +57,39 @@ const (
 		"When summarizing results, preserve the article id, DOI, publication, and year."
 )
 
-func main() {
-	// The MCP SDK infers `type: ["null","array"]` for Go slices, a shape that
-	// clients mapping tool schemas onto single-type dialects (e.g. Gemini
-	// function declarations) may reject. Emit plain `type: "array"` instead;
-	// no tool returns a nil slice for these fields.
-	os.Setenv("JSONSCHEMAGODEBUG", "typeschemasnull=1")
+// textResult returns text as the only content of a tool result. The tools have
+// output type any, so the SDK declares no output schema and does not send the
+// same data again as structuredContent.
+func textResult(text string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
 
+// formatArticle renders an article as Markdown: metadata, abstract, then the
+// article body, whose own headings start at level 2.
+func formatArticle(a *ieeexplore.Article) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", a.Title)
+	for _, field := range []struct{ name, value string }{
+		{"ID", a.ID},
+		{"Authors", strings.Join(a.Authors, ", ")},
+		{"Publication", a.Publication},
+		{"Year", a.Year},
+		{"DOI", a.DOI},
+	} {
+		if field.value != "" {
+			fmt.Fprintf(&b, "- %s: %s\n", field.name, field.value)
+		}
+	}
+	if a.Abstract != "" {
+		fmt.Fprintf(&b, "\n## Abstract\n\n%s\n", a.Abstract)
+	}
+	if a.Content != "" {
+		fmt.Fprintf(&b, "\n%s\n", a.Content)
+	}
+	return b.String()
+}
+
+func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "ieeexplore-search",
@@ -102,7 +119,7 @@ func main() {
 			ReadOnlyHint:    true,
 			DestructiveHint: new(false),
 		},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, input searchInput) (*mcp.CallToolResult, searchResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input searchInput) (*mcp.CallToolResult, any, error) {
 		if input.Page == 0 {
 			input.Page = 1
 		}
@@ -111,7 +128,7 @@ func main() {
 		}
 		result, err := client.Search(input.Query, input.Page, input.ArticlesPerPage)
 		if err != nil {
-			return nil, searchResult{}, err
+			return nil, nil, err
 		}
 		var res searchResult
 		res.Articles = make([]searchResultEntry, 0, len(result.Records))
@@ -135,7 +152,11 @@ func main() {
 			res.Articles = append(res.Articles, entry)
 		}
 
-		return nil, res, nil
+		text, err := json.Marshal(res)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode search result: %w", err)
+		}
+		return textResult(string(text)), nil, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -146,22 +167,12 @@ func main() {
 			ReadOnlyHint:    true,
 			DestructiveHint: new(false),
 		},
-	}, func(ctx context.Context, req *mcp.CallToolRequest, input getArticleInput) (*mcp.CallToolResult, getArticleResult, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, input getArticleInput) (*mcp.CallToolResult, any, error) {
 		article, err := client.GetArticle(input.ID)
 		if err != nil {
-			return nil, getArticleResult{}, err
+			return nil, nil, err
 		}
-		res := getArticleResult{
-			ID:          article.ID,
-			Title:       article.Title,
-			Authors:     article.Authors,
-			Publication: article.Publication,
-			Year:        article.Year,
-			DOI:         article.DOI,
-			Abstract:    article.Abstract,
-			Content:     article.Content,
-		}
-		return nil, res, nil
+		return textResult(formatArticle(article)), nil, nil
 	})
 
 	addr := ":8080"

@@ -44,7 +44,7 @@ Input:
 }
 ```
 
-Use the `id` returned by `search`, not a DOI. The response includes the same metadata fields plus `content`, containing available page content converted to Markdown.
+Use the `id` returned by `search`, not a DOI. The response is a Markdown document: title, metadata (ID, authors, publication, year, DOI), abstract, then the available page content.
 
 ## Run locally
 
