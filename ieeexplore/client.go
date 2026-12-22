@@ -103,47 +103,9 @@ type Article struct {
 }
 
 func (c *Client) GetArticle(id string) (*Article, error) {
-	endpoint := fmt.Sprintf("https://ieeexplore.ieee.org/document/%s", id)
-
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	metadata, err := c.fetchArticleMetadata(id)
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	setSearchHeaders(req)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("get article: %w", err)
-	}
-	defer resp.Body.Close()
-
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("parse article page: %w", err)
-	}
-
-	var metadataJSON string
-	const prefix = "xplGlobal.document.metadata="
-	doc.Find("script").EachWithBreak(func(i int, s *goquery.Selection) bool {
-		scriptContent := s.Text()
-		for line := range strings.Lines(scriptContent) {
-			line = strings.TrimSpace(line)
-			if content, ok := strings.CutPrefix(line, prefix); ok {
-				if content, ok = strings.CutSuffix(content, ";"); ok {
-					metadataJSON = content
-				}
-			}
-		}
-		return true
-	})
-
-	if metadataJSON == "" {
-		return nil, fmt.Errorf("metadata not found in article page")
-	}
-
-	var metadata XPLGlobal
-	if err = json.Unmarshal([]byte(metadataJSON), &metadata); err != nil {
-		return nil, fmt.Errorf("decode metadata JSON: %w", err)
+		return nil, err
 	}
 
 	authors := make([]string, 0, len(metadata.Authors))
@@ -168,6 +130,38 @@ func (c *Client) GetArticle(id string) (*Article, error) {
 	}, nil
 }
 
+// fetchArticleMetadata reads document metadata from the REST endpoint.
+// The public /document/{id} page sits behind an AWS WAF challenge that answers
+// HTTP 202 with an empty body, so it cannot be scraped for xplGlobal metadata.
+func (c *Client) fetchArticleMetadata(id string) (*XPLGlobal, error) {
+	endpoint := fmt.Sprintf("https://ieeexplore.ieee.org/rest/document/%s/abstract", id)
+
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	setSearchHeaders(req)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch article metadata: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("IEEE Xplore returned %s for document %s", resp.Status, id)
+	}
+
+	var metadata XPLGlobal
+	if err := json.NewDecoder(resp.Body).Decode(&metadata); err != nil {
+		return nil, fmt.Errorf("decode metadata JSON: %w", err)
+	}
+	if metadata.Title == "" {
+		return nil, fmt.Errorf("metadata not found for document %s", id)
+	}
+	return &metadata, nil
+}
+
 func (c *Client) fetchArticleContent(id string) (string, error) {
 	endpoint := fmt.Sprintf("https://ieeexplore.ieee.org/rest/document/%s", id)
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
@@ -181,6 +175,10 @@ func (c *Client) fetchArticleContent(id string) (string, error) {
 		return "", fmt.Errorf("fetch article content: %w", err)
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return "", fmt.Errorf("IEEE Xplore returned %s for document %s content", resp.Status, id)
+	}
 
 	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	if err != nil {
