@@ -15,7 +15,7 @@ import (
 )
 
 type searchInput struct {
-	Query           string `json:"query" jsonschema:"Short IEEE Xplore search terms, usually 2-6 technical keywords"`
+	Query           string `json:"query" jsonschema:"IEEE Xplore search terms, usually 2-6 technical keywords. Words are ANDed; OR, NOT, parentheses and quoted phrases are supported"`
 	Page            int    `json:"page,omitempty" jsonschema:"Pagination page number, starting at 1"`
 	ArticlesPerPage int    `json:"articlesPerPage,omitempty" jsonschema:"How many articles to return per page, default 25"`
 }
@@ -45,6 +45,9 @@ const (
 	searchToolDescription = "Search IEEE Xplore for papers and return concise metadata. " +
 		"Use this first for discovery, related-work lookups, and title matching. " +
 		"Keep queries short and technical, usually 2-6 essential keywords rather than full natural-language questions. " +
+		"Space-separated words are combined with AND, so every word must match: drop words if there are too few results. " +
+		"Also supported: OR, NOT, parentheses (always group OR, e.g. SRv6 AND (eBPF OR XDP)), " +
+		"\"exact phrase\", trailing wildcard (rout*), and title-only search (\"Document Title\":SRv6). " +
 		"If the user knows only a title or topic, search first to identify the IEEE document number. " +
 		"Use get_article with a returned id when you need the abstract, metadata, or available article page content."
 	getArticleToolDescription = "Fetch metadata and available article page content as Markdown for an IEEE Xplore document number. " +

@@ -22,6 +22,8 @@ Input:
 
 `page` starts at `1`; both `page` and `articlesPerPage` are optional. The default page size is `25`.
 
+`query` goes to IEEE Xplore as is. Space-separated words are combined with AND. It also accepts `OR`, `NOT`, parentheses, `"exact phrases"`, a trailing `*` wildcard, and field searches such as `"Document Title":SRv6`. Group `OR` in parentheses: `SRv6 AND (eBPF OR XDP)`.
+
 Each result includes:
 
 - `id` — IEEE Xplore document number
